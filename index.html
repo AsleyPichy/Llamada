@@ -46,11 +46,11 @@ label{display:block;font-weight:600;margin:0 0 6px}
   <section class="card" id="qcard">
     <label for="q">Calidad (mientras más baja, menos datos)</label>
     <select id="q">
-      <option value="ultra">Ultra baja: ~20 kbps · 160×120 · 8 fps</option>
-      <option value="bajo" selected>Baja: ~40 kbps · 240×180 · 12 fps</option>
-      <option value="normal">Normal: ~80 kbps · 320×240 · 15 fps</option>
+      <option value="ultra">Ultra baja: ~25 kbps · 240×180 · 10 fps</option>
+      <option value="bajo" selected>Baja: ~45 kbps · 320×240 · 12 fps</option>
+      <option value="normal">Normal: ~110 kbps · 480×360 · 15 fps</option>
     </select>
-    <p class="mut" style="margin:8px 0 0">Unos 27 MB por hora con video en calidad baja y unos 9 MB por hora solo con audio.</p>
+    <p class="mut" style="margin:8px 0 0">Calidad baja: unos 27 MB por hora con video. Solo audio: unos 10 MB por hora.</p>
   </section>
 
   <section class="card" id="start">
@@ -88,7 +88,7 @@ label{display:block;font-weight:600;margin:0 0 6px}
 
 <script>
 (function(){
-var Q={ultra:{w:160,h:120,fps:8,vb:20000},bajo:{w:240,h:180,fps:12,vb:40000},normal:{w:320,h:240,fps:15,vb:80000}};
+var Q={ultra:{w:240,h:180,fps:10,vb:25000},bajo:{w:320,h:240,fps:12,vb:45000},normal:{w:480,h:360,fps:15,vb:110000}};
 var $=function(i){return document.getElementById(i)};
 var PRE="llcu-",ABC="23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 var peer,stream,vTrack,vSender,call,timer,audioOnly=false,badCount=0,prev=0,code="";
@@ -97,9 +97,21 @@ var hash=location.hash.replace("#","").toUpperCase().replace(/[^A-Z0-9]/g,"");
 function msg(t){$("msg").textContent=t||""}
 function newCode(){var s="";for(var i=0;i<5;i++)s+=ABC[Math.floor(Math.random()*ABC.length)];return s}
 function link(){return location.href.split("#")[0]+"#"+code}
+function preferVP9(sdp){
+  var m=sdp.match(/m=video [^\r\n]*/);
+  if(!m)return sdp;
+  var vp9=sdp.match(/a=rtpmap:(\d+) VP9\/90000/);
+  if(!vp9)return sdp;
+  var parts=m[0].split(" "),head=parts.slice(0,3),pts=parts.slice(3);
+  var pt=vp9[1];
+  pts=[pt].concat(pts.filter(function(x){return x!==pt}));
+  return sdp.replace(m[0],head.concat(pts).join(" "));
+}
 function tune(sdp){
-  sdp=sdp.replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1[^\r\n]*)/,"$1;maxaveragebitrate=16000;usedtx=1;stereo=0");
-  return sdp;
+  sdp=sdp.replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1[^\r\n]*)/,function(l){
+    return l.replace(/minptime=\d+/,"minptime=40")+";maxaveragebitrate=20000;usedtx=1;stereo=0\r\na=ptime:40";
+  });
+  return preferVP9(sdp);
 }
 var ICE={iceServers:[{urls:"stun:stun.l.google.com:19302"}]};
 
@@ -111,6 +123,7 @@ async function media(){
   });
   $("local").srcObject=stream;
   vTrack=stream.getVideoTracks()[0];
+  try{vTrack.contentHint="motion"}catch(e){}
 }
 function wire(c){
   call=c;
@@ -131,6 +144,7 @@ async function applyQ(){
     var p=vSender.getParameters();
     if(!p.encodings||!p.encodings.length)p.encodings=[{}];
     p.encodings[0].maxBitrate=q.vb;p.encodings[0].maxFramerate=q.fps;
+    p.degradationPreference="balanced";
     await vSender.setParameters(p);
   }catch(e){}
 }
