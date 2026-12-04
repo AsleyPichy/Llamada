@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Videollamada ligera</title>
+<style>
+:root{--bg:#f3f5f2;--fg:#14211b;--mut:#5b6a62;--card:#fff;--line:#d5ddd7;--acc:#0f7a5a;--accfg:#fff;--bad:#b3261e;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1713;--fg:#e8efe9;--mut:#93a39a;--card:#18231d;--line:#2a3a32;--acc:#3ccf9b;--accfg:#06150f;--bad:#ff8a80}}
+:root[data-theme="dark"]{--bg:#0f1713;--fg:#e8efe9;--mut:#93a39a;--card:#18231d;--line:#2a3a32;--acc:#3ccf9b;--accfg:#06150f;--bad:#ff8a80}
+*{box-sizing:inherit}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.5 "Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:520px;margin:0 auto;padding:20px 16px 32px}
+h1{font-size:1.6rem;line-height:1.2;margin:0 0 4px}
+p{margin:0 0 12px}
+.mut{color:var(--mut);font-size:.9rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0}
+button{font:inherit;font-weight:600;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:12px 14px;min-height:48px;cursor:pointer}
+button.p{background:var(--acc);color:var(--accfg);border-color:var(--acc)}
+button.d{background:var(--bad);color:#fff;border-color:var(--bad)}
+button:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>button{flex:1 1 140px}
+textarea{width:100%;min-height:96px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px;resize:vertical;word-break:break-all}
+select{font:inherit;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%;min-height:48px}
+label{display:block;font-weight:600;margin:0 0 6px}
+.hide{display:none!important}
+#call{position:fixed;inset:0;background:#000;z-index:5;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+#stage{position:relative;flex:1;min-height:0}
+#remote{width:100%;height:100%;object-fit:contain;background:#000}
+#local{position:absolute;right:12px;top:12px;width:28%;max-width:120px;border-radius:10px;border:2px solid #fff6;background:#222;object-fit:cover;transform:scaleX(-1)}
+#noV{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#cfd;text-align:center;padding:24px;font-size:1.1rem}
+#hud{color:#dfe;background:#0b130f;padding:8px 14px;font-size:.85rem;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#warn{color:#ffd27a}
+#ctl{display:flex;gap:8px;padding:10px 12px;background:#0b130f}
+#ctl button{flex:1;background:#1d2b24;color:#fff;border-color:#2e4238;padding:10px 6px;font-size:.9rem}
+#ctl button.on{background:#e8c04a;color:#241c00}
+#ctl button.d{background:var(--bad);color:#fff}
+</style>
+</head>
+<body>
+<main>
+  <h1>Videollamada ligera</h1>
+  <p class="mut">Pensada para conexiones lentas. Sin cuentas ni servidor: se conectan intercambiando un código por WhatsApp.</p>
+
+  <section class="card" id="qcard">
+    <label for="q">Calidad (mientras más baja, menos datos)</label>
+    <select id="q">
+      <option value="ultra">Ultra baja: ~20 kbps · 160×120 · 8 fps</option>
+      <option value="bajo" selected>Baja: ~40 kbps · 240×180 · 12 fps</option>
+      <option value="normal">Normal: ~80 kbps · 320×240 · 15 fps</option>
+    </select>
+    <p class="mut" style="margin-top:8px" id="est"></p>
+  </section>
+
+  <section class="card" id="start">
+    <div class="row">
+      <button class="p" id="bCrear">Iniciar una llamada</button>
+      <button id="bUnir">Unirme a una llamada</button>
+    </div>
+  </section>
+
+  <section class="card hide" id="stepA">
+    <p><b>1.</b> Envía este código a la otra persona:</p>
+    <textarea id="offer" readonly></textarea>
+    <div class="row" style="margin:10px 0 16px"><button id="cpA">Copiar</button><button class="p" id="waA">Enviar por WhatsApp</button></div>
+    <p><b>2.</b> Cuando te devuelva su código, pégalo aquí:</p>
+    <textarea id="ansIn" placeholder="Pega aquí el código de respuesta"></textarea>
+    <div class="row" style="margin-top:10px"><button class="p" id="bConn">Conectar</button></div>
+  </section>
+
+  <section class="card hide" id="stepB">
+    <p><b>1.</b> Pega el código que te envió la otra persona:</p>
+    <textarea id="offIn" placeholder="Pega aquí el código de la llamada"></textarea>
+    <div class="row" style="margin:10px 0 16px"><button class="p" id="bGen">Generar mi respuesta</button></div>
+    <div id="ansBox" class="hide">
+      <p><b>2.</b> Devuelve este código a quien inició la llamada:</p>
+      <textarea id="answer" readonly></textarea>
+      <div class="row" style="margin-top:10px"><button id="cpB">Copiar</button><button class="p" id="waB">Enviar por WhatsApp</button></div>
+    </div>
+  </section>
+
+  <p class="mut" id="msg" role="status"></p>
+  <p class="mut">Si la llamada no conecta, puede que la red de alguno de los dos bloquee conexiones directas. En ese caso hará falta un servidor TURN (siguiente paso). Abre esta página en el navegador del teléfono (Chrome en Android, Safari en iPhone).</p>
+</main>
+
+<div id="call" class="hide">
+  <div id="stage">
+    <video id="remote" autoplay playsinline></video>
+    <video id="local" autoplay playsinline muted></video>
+    <div id="noV" class="hide">Modo solo audio activado</div>
+  </div>
+  <div id="hud"><span id="st">Conectando…</span><span id="warn"></span></div>
+  <div id="ctl">
+    <button id="bAud">Solo audio</button>
+    <button id="bMute">Silenciar</button>
+    <button class="d" id="bEnd">Colgar</button>
+  </div>
+</div>
+
+<script>
+(function(){
+var Q={ultra:{w:160,h:120,fps:8,vb:20000},bajo:{w:240,h:180,fps:12,vb:40000},normal:{w:320,h:240,fps:15,vb:80000}};
+var $=function(i){return document.getElementById(i)};
+var pc,stream,vTrack,vSender,timer,audioOnly=false,badCount=0,prev=0;
+
+function msg(t){$("msg").textContent=t||""}
+function est(){var q=Q[$("q").value];var mb=((q.vb+20000)/8*3600/1e6);$("est").textContent="Consumo aproximado: "+mb.toFixed(0)+" MB por hora de llamada con video, unos 9 MB por hora solo con audio."}
+$("q").onchange=est;est();
+
+async function enc(o){
+  var cs=new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+  var b=new Uint8Array(await new Response(cs).arrayBuffer()),s="";
+  for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);
+  return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+async function dec(t){
+  t=t.replace(/\s+/g,"").replace(/-/g,"+").replace(/_/g,"/");
+  while(t.length%4)t+="=";
+  var bin=atob(t),b=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);
+  var ds=new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return JSON.parse(await new Response(ds).text());
+}
+function tune(sdp){return sdp.replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1[^\r\n]*)/,"$1;maxaveragebitrate=16000;usedtx=1;stereo=0")}
+
+async function media(){
+  var q=Q[$("q").value];
+  stream=await navigator.mediaDevices.getUserMedia({
+    audio:{echoCancellation:true,noiseSuppression:true,channelCount:1,sampleRate:16000},
+    video:{width:{ideal:q.w},height:{ideal:q.h},frameRate:{ideal:q.fps,max:q.fps},facingMode:"user"}
+  });
+  $("local").srcObject=stream;
+  vTrack=stream.getVideoTracks()[0];
+}
+function mkPC(){
+  pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+  stream.getTracks().forEach(function(t){var s=pc.addTrack(t,stream);if(t.kind==="video")vSender=s});
+  pc.ontrack=function(e){$("remote").srcObject=e.streams[0]};
+  pc.onconnectionstatechange=function(){
+    var s=pc.connectionState;
+    if(s==="connected"){showCall()}
+    if(s==="failed"){msg("No se pudo conectar. Puede que la red bloquee la conexión directa.");endCall(true)}
+    if(s==="disconnected"||s==="closed"){$("st").textContent="Conexión perdida…"}
+  };
+}
+function gathered(){
+  return new Promise(function(res){
+    if(pc.iceGatheringState==="complete")return res();
+    var t=setTimeout(res,6000);
+    pc.onicegatheringstatechange=function(){if(pc.iceGatheringState==="complete"){clearTimeout(t);res()}};
+  });
+}
+async function applyQ(){
+  var q=Q[$("q").value];
+  if(!vSender)return;
+  try{
+    var p=vSender.getParameters();
+    if(!p.encodings||!p.encodings.length)p.encodings=[{}];
+    p.encodings[0].maxBitrate=q.vb;p.encodings[0].maxFramerate=q.fps;
+    p.degradationPreference="maintain-framerate";
+    await vSender.setParameters(p);
+  }catch(e){}
+}
+function wa(code){
+  var t="Te invito a una videollamada. Abre "+location.href.split("#")[0]+" , toca “Unirme a una llamada” y pega este código: "+code;
+  window.open("https://wa.me/?text="+encodeURIComponent(t),"_blank");
+}
+function copy(el){
+  el.select();
+  try{navigator.clipboard.writeText(el.value)}catch(e){document.execCommand("copy")}
+  msg("Código copiado.");
+}
+
+$("bCrear").onclick=async function(){
+  try{
+    msg("Preparando cámara y micrófono…");
+    await media();mkPC();
+    var o=await pc.createOffer();o.sdp=tune(o.sdp);
+    await pc.setLocalDescription(o);await gathered();
+    $("offer").value=await enc({t:"o",s:pc.localDescription.sdp});
+    $("start").classList.add("hide");$("stepA").classList.remove("hide");$("qcard").classList.add("hide");
+    msg("");
+  }catch(e){msg("Error: "+(e.message||e)+". Revisa los permisos de cámara y micrófono.")}
+};
+$("bUnir").onclick=function(){$("start").classList.add("hide");$("stepB").classList.remove("hide")};
+$("cpA").onclick=function(){copy($("offer"))};
+$("waA").onclick=function(){wa($("offer").value)};
+$("cpB").onclick=function(){copy($("answer"))};
+$("waB").onclick=function(){wa($("answer").value)};
+
+$("bConn").onclick=async function(){
+  try{
+    var d=await dec($("ansIn").value);
+    await pc.setRemoteDescription({type:"answer",sdp:d.s});
+    msg("Conectando…");
+  }catch(e){msg("El código de respuesta no es válido. Pégalo completo.")}
+};
+$("bGen").onclick=async function(){
+  try{
+    var d=await dec($("offIn").value);
+    msg("Preparando cámara y micrófono…");
+    await media();mkPC();
+    await pc.setRemoteDescription({type:"offer",sdp:d.s});
+    var a=await pc.createAnswer();a.sdp=tune(a.sdp);
+    await pc.setLocalDescription(a);await gathered();
+    $("answer").value=await enc({t:"a",s:pc.localDescription.sdp});
+    $("ansBox").classList.remove("hide");
+    msg("Envía tu código y espera a que la otra persona lo pegue.");
+  }catch(e){msg("Error: "+(e.message||e)+". Revisa el código y los permisos.")}
+};
+
+function showCall(){
+  $("call").classList.remove("hide");$("st").textContent="En llamada";
+  applyQ();
+  clearInterval(timer);prev=0;
+  timer=setInterval(stats,2000);
+}
+async function stats(){
+  if(!pc)return;
+  var tot=0,loss=0;
+  var r=await pc.getStats();
+  r.forEach(function(s){
+    if(s.type==="outbound-rtp")tot+=s.bytesSent||0;
+    if(s.type==="inbound-rtp")tot+=s.bytesReceived||0;
+    if(s.type==="remote-inbound-rtp"&&s.kind==="video"&&s.fractionLost>loss)loss=s.fractionLost;
+  });
+  var kbps=prev?Math.round((tot-prev)*8/2000):0;prev=tot;
+  $("st").textContent=(tot/1e6).toFixed(2)+" MB usados · "+kbps+" kbps";
+  if(loss>0.12&&!audioOnly){badCount++}else{badCount=0}
+  $("warn").textContent=badCount>=3?"Conexión mala: prueba Solo audio":"";
+}
+$("bAud").onclick=async function(){
+  audioOnly=!audioOnly;
+  try{await vSender.replaceTrack(audioOnly?null:vTrack)}catch(e){}
+  $("bAud").classList.toggle("on",audioOnly);
+  $("bAud").textContent=audioOnly?"Activar video":"Solo audio";
+  $("noV").classList.toggle("hide",!audioOnly);
+  $("local").classList.toggle("hide",audioOnly);
+  badCount=0;
+};
+$("bMute").onclick=function(){
+  var a=stream.getAudioTracks()[0];a.enabled=!a.enabled;
+  $("bMute").classList.toggle("on",!a.enabled);
+  $("bMute").textContent=a.enabled?"Silenciar":"Activar micrófono";
+};
+function endCall(keep){
+  clearInterval(timer);
+  if(pc){try{pc.close()}catch(e){}}
+  if(stream){stream.getTracks().forEach(function(t){t.stop()})}
+  pc=null;stream=null;
+  $("call").classList.add("hide");
+  if(!keep)msg("Llamada terminada. Recarga la página para hacer otra.");
+}
+$("bEnd").onclick=function(){endCall(false)};
+})();
+</script>
+</body>
+</html>
